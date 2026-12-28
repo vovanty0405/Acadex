@@ -1,0 +1,324 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+enum UserRole {
+  STUDENT
+  LECTURER
+  ADMIN
+}
+
+enum AdmissionMethod {
+  THPT
+  HOC_BA
+  DGNL
+  TUYEN_THANG
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  COMPLETED
+  DROPPED
+}
+
+enum DocumentType {
+  ADMISSION_DOC
+  REGULATION
+  ANNOUNCEMENT
+  LECTURE_SLIDE
+}
+
+enum AccessScope {
+  PUBLIC_ADMISSION
+  SCHOOL_WIDE
+  FACULTY
+  COURSE
+}
+
+enum DocumentStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum ChatMode {
+  ADMISSION
+  ACADEMIC
+}
+
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+}
+
+// =============================================================================
+// NHÓM 1: TỔ CHỨC & NGƯỜI DÙNG (AUTH & RBAC)
+// =============================================================================
+
+model Faculty {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code      String   @unique @db.VarChar(20)
+  name      String   @db.VarChar(150)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  majors    Major[]
+  users     User[]
+  courses   Course[]
+  documents Document[]
+  chunks    DocumentChunk[]
+
+  @@map("faculties")
+}
+
+model Major {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code             String   @unique @db.VarChar(20)
+  name             String   @db.VarChar(200)
+  facultyId        String   @map("faculty_id") @db.Uuid
+  requiredCredits  Int      @default(130) @map("required_credits") @db.SmallInt
+  tuitionPerYearVnd Int?    @map("tuition_per_year_vnd")
+  annualQuota      Int?     @map("annual_quota")
+  description      String?  @db.Text
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  faculty         Faculty          @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+  users           User[]
+  admissionScores AdmissionScore[]
+
+  @@map("majors")
+}
+
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String   @unique @db.VarChar(255)
+  passwordHash String   @map("password_hash") @db.Text
+  fullName     String   @map("full_name") @db.VarChar(150)
+  role         UserRole
+  studentCode  String?  @unique @map("student_code") @db.VarChar(30)
+  facultyId    String?  @map("faculty_id") @db.Uuid
+  majorId      String?  @map("major_id") @db.Uuid
+  cohortYear   Int?     @map("cohort_year") @db.SmallInt
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  faculty       Faculty?       @relation(fields: [facultyId], references: [id], onDelete: SetNull)
+  major         Major?         @relation(fields: [majorId], references: [id], onDelete: SetNull)
+  taughtCourses Course[]       @relation("CourseLecturer")
+  enrollments   Enrollment[]
+  grades        StudentGrade[]
+  uploadedDocs  Document[]
+  chatSessions  ChatSession[]
+
+  @@map("users")
+}
+
+// =============================================================================
+// NHÓM 2: TUYỂN SINH & ĐIỂM TRÚNG TUYỂN (STRUCTURED — KHÔNG NHÚNG VECTOR)
+// =============================================================================
+
+model AdmissionScore {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  majorId            String          @map("major_id") @db.Uuid
+  year               Int             @db.SmallInt
+  method             AdmissionMethod
+  subjectCombination String          @map("subject_combination") @db.VarChar(20)
+  cutoffScore        Decimal         @map("cutoff_score") @db.Decimal(6, 2)
+  scaleMax           Decimal         @default(30.00) @map("scale_max") @db.Decimal(6, 2)
+  note               String?         @db.Text
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  major Major @relation(fields: [majorId], references: [id], onDelete: Cascade)
+
+  @@unique([majorId, year, method, subjectCombination])
+  @@index([year, method, subjectCombination, cutoffScore])
+  @@map("admission_scores")
+}
+
+// =============================================================================
+// NHÓM 3: HỌC VỤ & BẢNG ĐIỂM CÁ NHÂN (STRUCTURED — KHÔNG NHÚNG VECTOR)
+// =============================================================================
+
+model Course {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code       String   @unique @db.VarChar(20)
+  name       String   @db.VarChar(200)
+  credits    Int      @db.SmallInt
+  facultyId  String   @map("faculty_id") @db.Uuid
+  lecturerId String?  @map("lecturer_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  faculty     Faculty         @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+  lecturer    User?           @relation("CourseLecturer", fields: [lecturerId], references: [id], onDelete: SetNull)
+  enrollments Enrollment[]
+  grades      StudentGrade[]
+  documents   Document[]
+  chunks      DocumentChunk[]
+
+  @@map("courses")
+}
+
+model Enrollment {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId String           @map("student_id") @db.Uuid
+  courseId  String           @map("course_id") @db.Uuid
+  semester  String           @db.VarChar(20)
+  status    EnrollmentStatus @default(ENROLLED)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  student User          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course  Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  grade   StudentGrade?
+
+  @@unique([studentId, courseId, semester])
+  @@index([studentId, courseId])
+  @@map("enrollments")
+}
+
+model StudentGrade {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  enrollmentId   String   @unique @map("enrollment_id") @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  courseId       String   @map("course_id") @db.Uuid
+  semester       String   @db.VarChar(20)
+  midtermScore   Decimal? @map("midterm_score") @db.Decimal(4, 2)
+  finalScore     Decimal? @map("final_score") @db.Decimal(4, 2)
+  totalScore10   Decimal  @map("total_score_10") @db.Decimal(4, 2)
+  gpa4           Decimal  @map("gpa_4") @db.Decimal(3, 2)
+  letterGrade    String   @map("letter_grade") @db.VarChar(2)
+  isCountedInGpa Boolean  @default(true) @map("is_counted_in_gpa")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  student    User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course     Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, semester])
+  @@map("student_grades")
+}
+
+// =============================================================================
+// NHÓM 4: TÀI LIỆU, PHÂN QUYỀN RBAC & CHUNKS (UNSTRUCTURED HYBRID SEARCH)
+// =============================================================================
+
+model Document {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title            String         @db.VarChar(255)
+  originalFilename String         @map("original_filename") @db.VarChar(255)
+  storagePath      String         @map("storage_path") @db.Text
+  mimeType         String         @map("mime_type") @db.VarChar(100)
+  fileSizeBytes    Int            @map("file_size_bytes")
+  fileHash         String         @map("file_hash") @db.VarChar(64)
+  docType          DocumentType   @map("doc_type")
+  accessScope      AccessScope    @map("access_scope")
+  facultyId        String?        @map("faculty_id") @db.Uuid
+  courseId         String?        @map("course_id") @db.Uuid
+  version          Int            @default(1)
+  status           DocumentStatus @default(PENDING)
+  progressPercent  Int            @default(0) @map("progress_percent") @db.SmallInt
+  chunkCount       Int            @default(0) @map("chunk_count")
+  errorMessage     String?        @map("error_message") @db.Text
+  uploadedBy       String         @map("uploaded_by") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  faculty  Faculty?        @relation(fields: [facultyId], references: [id], onDelete: SetNull)
+  course   Course?         @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  uploader User            @relation(fields: [uploadedBy], references: [id], onDelete: Restrict)
+  chunks   DocumentChunk[]
+
+  @@index([accessScope, facultyId, courseId])
+  @@index([status])
+  @@map("documents")
+}
+
+model DocumentChunk {
+  id             String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId     String                    @map("document_id") @db.Uuid
+  chunkIndex     Int                       @map("chunk_index")
+  content        String                    @db.Text
+  tokenCount     Int                       @map("token_count")
+  pageNumber     Int?                      @map("page_number")
+  slideNumber    Int?                      @map("slide_number")
+  sectionHeading String?                   @map("section_heading") @db.Text
+  metadata       Json                      @default("{}")
+  // Denormalized RBAC columns synced atomically with documents
+  accessScope    AccessScope               @map("access_scope")
+  facultyId      String?                   @map("faculty_id") @db.Uuid
+  courseId       String?                   @map("course_id") @db.Uuid
+  // Handled natively in SQL migration (HNSW + IMMUTABLE f_unaccent GIN index)
+  embedding      Unsupported("vector(768)")?
+  searchTsv      Unsupported("tsvector")?  @map("search_tsv")
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  faculty  Faculty? @relation(fields: [facultyId], references: [id], onDelete: SetNull)
+  course   Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([documentId, chunkIndex])
+  @@index([accessScope, facultyId, courseId])
+  @@map("document_chunks")
+}
+
+// =============================================================================
+// NHÓM 5: HỘI THOẠI & GIÁM SÁT HIỆU NĂNG (CHAT & TELEMETRY)
+// =============================================================================
+
+model ChatSession {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  guestToken String?  @map("guest_token") @db.VarChar(64)
+  title      String   @db.VarChar(200)
+  mode       ChatMode
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user     User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId String          @map("session_id") @db.Uuid
+  role      ChatMessageRole
+  content   String          @db.Text
+  citations Json            @default("[]")
+  toolCalls Json            @default("[]") @map("tool_calls")
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("chat_messages")
+}
+
+model QueryTelemetry {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId        String?  @map("session_id") @db.Uuid
+  userRole         String   @map("user_role") @db.VarChar(20)
+  queryText        String   @map("query_text") @db.Text
+  cacheHit         Boolean  @default(false) @map("cache_hit")
+  rerankerProvider String?  @map("reranker_provider") @db.VarChar(30)
+  rerankerFallback Boolean  @default(false) @map("reranker_fallback")
+  toolsInvoked     String[] @default([]) @map("tools_invoked")
+  ttftMs           Int?     @map("ttft_ms")
+  totalLatencyMs   Int?     @map("total_latency_ms")
+  blockedReason    String?  @map("blocked_reason") @db.VarChar(100)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("query_telemetry")
+}
