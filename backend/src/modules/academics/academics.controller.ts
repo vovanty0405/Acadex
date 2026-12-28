@@ -1,6 +1,11 @@
 import type { Request, Response } from 'express';
 import { getAuthenticatedContext } from '../../shared/middlewares/auth.middleware';
-import type { GetTranscriptQuery, ListCoursesQuery } from './academics.schema';
+import type {
+  GetTranscriptQuery,
+  ListCoursesQuery,
+  SimulateGpaBody,
+  UpsertGradeBody,
+} from './academics.schema';
 import type { AcademicsService } from './academics.service';
 
 export class AcademicsController {
@@ -19,5 +24,23 @@ export class AcademicsController {
     const query = req.validated.query as GetTranscriptQuery;
     const transcript = await this.service.getStudentTranscript(ctx.userId, query.semester);
     res.status(200).json(transcript);
+  };
+
+  simulateMyGpa = async (req: Request, res: Response): Promise<void> => {
+    const ctx = getAuthenticatedContext(req);
+    const body = req.validated.body as SimulateGpaBody;
+    const result = await this.service.simulateGpaImprovement(
+      ctx.userId,
+      body.courseCode,
+      body.targetGrade,
+    );
+    res.status(200).json(result);
+  };
+
+  upsertGrade = async (req: Request, res: Response): Promise<void> => {
+    const ctx = getAuthenticatedContext(req);
+    const body = req.validated.body as UpsertGradeBody;
+    const grade = await this.service.upsertStudentGrade(ctx, body);
+    res.status(200).json({ grade });
   };
 }

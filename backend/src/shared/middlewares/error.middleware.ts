@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
+import multer from 'multer';
 import { ZodError } from 'zod';
 import { logger } from '../../config/logger';
 import { AppError } from '../errors/app-error';
@@ -68,6 +69,22 @@ export function errorHandler(
       });
       return;
     }
+  }
+
+  if (err instanceof multer.MulterError) {
+    const statusCode = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    const message =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'Uploaded file exceeds the maximum allowed size'
+        : err.message;
+    res.status(statusCode).json({
+      error: {
+        code: 'UPLOAD_ERROR',
+        message,
+        ...(requestId !== undefined ? { requestId } : {}),
+      },
+    });
+    return;
   }
 
   if (err instanceof jwt.JsonWebTokenError) {

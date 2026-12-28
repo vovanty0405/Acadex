@@ -206,6 +206,15 @@ describe('Stage 1 API Integration (mocked DB & Redis)', () => {
           updatedAt: new Date('2026-01-01T00:00:00Z'),
         },
       ],
+      findById: async () => null,
+      findCourseById: async () => null,
+      create: async () => {
+        throw new Error('Not used in Stage 1 test');
+      },
+      updateForReindex: async () => {
+        throw new Error('Not used in Stage 1 test');
+      },
+      deleteById: async () => {},
     };
   });
 
@@ -217,6 +226,14 @@ describe('Stage 1 API Integration (mocked DB & Redis)', () => {
       admissionsRepository: admissionsRepo,
       academicsRepository: academicsRepo,
       documentsRepository: documentsRepo,
+      ingestionQueueProducer: {
+        enqueueDocument: async () => 'mock-job-1',
+        listDlqJobs: async () => [],
+        retryDlqJob: async () => ({ newJobId: 'retry-1', documentId: 'doc-1' }),
+      },
+      cacheInvalidator: {
+        invalidateScope: async () => 0,
+      },
     });
   }
 

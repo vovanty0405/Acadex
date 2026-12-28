@@ -36,14 +36,36 @@ export interface StudentProfileCredits {
   major: { code: string; name: string; requiredCredits: number } | null;
 }
 
+export interface UpsertGradeInput {
+  studentCode: string;
+  courseCode: string;
+  semester: string;
+  midtermScore: number | null;
+  finalScore: number | null;
+  totalScore10: number;
+  gpa4: number;
+  letterGrade: string;
+  isCountedInGpa: boolean;
+}
+
+export interface GradeLookupTarget {
+  studentId: string;
+  courseId: string;
+  courseLecturerId: string | null;
+}
+
 export interface AcademicsRepository {
   findStudentEnrollments(studentId: string, semester?: string): Promise<StudentEnrollmentRecord[]>;
   findStudentGrades(studentId: string, semester?: string): Promise<StudentGradeRecord[]>;
   findStudentProfile(studentId: string): Promise<StudentProfileCredits | null>;
+  findGradeLookupTarget?(studentCode: string, courseCode: string): Promise<GradeLookupTarget | null>;
+  upsertGrade?(target: GradeLookupTarget, input: UpsertGradeInput): Promise<StudentGradeRecord>;
 }
 
 export class PrismaAcademicsRepository implements AcademicsRepository {
-  constructor(private readonly prisma: Pick<PrismaClient, 'enrollment' | 'studentGrade' | 'user'>) {}
+  constructor(
+    private readonly prisma: Pick<PrismaClient, 'enrollment' | 'studentGrade' | 'user' | 'course'>,
+  ) {}
 
   async findStudentEnrollments(
     studentId: string,
@@ -113,6 +135,86 @@ export class PrismaAcademicsRepository implements AcademicsRepository {
             requiredCredits: true,
           },
         },
+      },
+    });
+  }
+
+  async findGradeLookupTarget(
+    studentCode: string,
+    courseCode: string,
+  ): Promise<GradeLookupTarget | null> {
+    const [student, course] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { studentCode },
+        select: { id: true },
+      }),
+      this.prisma.course.findUnique({
+        where: { code: courseCode },
+        select: { id: true, lecturerId: true },
+      }),
+    ]);
+
+    if (!student || !course) return null;
+    return {
+      studentId: student.id,
+      courseId: course.id,
+      courseLecturerId: course.lecturerId,
+    };
+  }
+
+  async upsertGrade(
+    target: GradeLookupTarget,
+    input: UpsertGradeInput,
+  ): Promise<StudentGradeRecord> {
+    const enrollment = await this.prisma.enrollment.upsert({
+      where: {
+        studentId_courseId_semester: {
+          studentId: target.studentId,
+          courseId: target.courseId,
+          semester: input.semester,
+        },
+      },
+      update: { status: 'COMPLETED' },
+      create: {
+        studentId: target.studentId,
+        courseId: target.courseId,
+        semester: input.semester,
+        status: 'COMPLETED',
+      },
+    });
+
+    return this.prisma.studentGrade.upsert({
+      where: { enrollmentId: enrollment.id },
+      update: {
+        midtermScore: input.midtermScore,
+        finalScore: input.finalScore,
+        totalScore10: input.totalScore10,
+        gpa4: input.gpa4,
+        letterGrade: input.letterGrade,
+        isCountedInGpa: input.isCountedInGpa,
+      },
+      create: {
+        enrollmentId: enrollment.id,
+        studentId: target.studentId,
+        courseId: target.courseId,
+        semester: input.semester,
+        midtermScore: input.midtermScore,
+        finalScore: input.finalScore,
+        totalScore10: input.totalScore10,
+        gpa4: input.gpa4,
+        letterGrade: input.letterGrade,
+        isCountedInGpa: input.isCountedInGpa,
+      },
+      select: {
+        id: true,
+        semester: true,
+        midtermScore: true,
+        finalScore: true,
+        totalScore10: true,
+        gpa4: true,
+        letterGrade: true,
+        isCountedInGpa: true,
+        course: { select: { code: true, name: true, credits: true } },
       },
     });
   }

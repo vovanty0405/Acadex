@@ -322,3 +322,21 @@ model QueryTelemetry {
   @@index([createdAt])
   @@map("query_telemetry")
 }
+
+// =============================================================================
+// NHÓM 6: MA TRẬN PHÂN QUYỀN ĐỘNG THEO VAI TRÒ & MODULE (RBAC MATRIX)
+// =============================================================================
+
+model RolePermission {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role      UserRole
+  module    String   @db.VarChar(50)
+  canView   Boolean  @default(false) @map("can_view")
+  canCreate Boolean  @default(false) @map("can_create")
+  canUpdate Boolean  @default(false) @map("can_update")
+  canDelete Boolean  @default(false) @map("can_delete")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([role, module])
+  @@map("role_permissions")
+}

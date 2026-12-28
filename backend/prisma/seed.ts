@@ -434,6 +434,52 @@ async function main(): Promise<void> {
     }
   }
 
+  // 7. Default RBAC Permission Matrix (3 roles x 8 modules)
+  const permissionDefaults: Array<{
+    role: UserRole;
+    module: string;
+    canView: boolean;
+    canCreate: boolean;
+    canUpdate: boolean;
+    canDelete: boolean;
+  }> = [
+    // ADMIN — full control
+    { role: UserRole.ADMIN, module: 'ACCOUNTS', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    { role: UserRole.ADMIN, module: 'ROLES_MATRIX', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    { role: UserRole.ADMIN, module: 'FACULTIES_MAJORS', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    { role: UserRole.ADMIN, module: 'COURSES_ENROLLMENTS', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    { role: UserRole.ADMIN, module: 'DOCUMENTS_RAG', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    { role: UserRole.ADMIN, module: 'ADMISSIONS', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    { role: UserRole.ADMIN, module: 'GRADES', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    { role: UserRole.ADMIN, module: 'ANALYTICS_DLQ', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    // LECTURER — own faculty/courses + upload materials + grade own courses
+    { role: UserRole.LECTURER, module: 'ACCOUNTS', canView: false, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.LECTURER, module: 'ROLES_MATRIX', canView: false, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.LECTURER, module: 'FACULTIES_MAJORS', canView: true, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.LECTURER, module: 'COURSES_ENROLLMENTS', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    { role: UserRole.LECTURER, module: 'DOCUMENTS_RAG', canView: true, canCreate: true, canUpdate: true, canDelete: true },
+    { role: UserRole.LECTURER, module: 'ADMISSIONS', canView: true, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.LECTURER, module: 'GRADES', canView: true, canCreate: true, canUpdate: true, canDelete: false },
+    { role: UserRole.LECTURER, module: 'ANALYTICS_DLQ', canView: true, canCreate: false, canUpdate: false, canDelete: false },
+    // STUDENT — view own grades, admissions, enrolled course slides
+    { role: UserRole.STUDENT, module: 'ACCOUNTS', canView: false, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.STUDENT, module: 'ROLES_MATRIX', canView: false, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.STUDENT, module: 'FACULTIES_MAJORS', canView: false, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.STUDENT, module: 'COURSES_ENROLLMENTS', canView: true, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.STUDENT, module: 'DOCUMENTS_RAG', canView: true, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.STUDENT, module: 'ADMISSIONS', canView: true, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.STUDENT, module: 'GRADES', canView: true, canCreate: false, canUpdate: false, canDelete: false },
+    { role: UserRole.STUDENT, module: 'ANALYTICS_DLQ', canView: false, canCreate: false, canUpdate: false, canDelete: false },
+  ];
+
+  for (const perm of permissionDefaults) {
+    await prisma.rolePermission.upsert({
+      where: { role_module: { role: perm.role, module: perm.module } },
+      update: {},
+      create: perm,
+    });
+  }
+
   console.log('✅ Seed completed successfully!');
   console.log('   Demo accounts (password: Password123!):');
   console.log('   - ADMIN:    admin@unimind.edu.vn');

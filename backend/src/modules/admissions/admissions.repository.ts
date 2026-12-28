@@ -25,11 +25,22 @@ export interface AdmissionScoreRecord {
   major: {
     code: string;
     name: string;
+    annualQuota?: number | null;
     faculty: {
       code: string;
       name: string;
     };
   };
+}
+
+export interface UpsertAdmissionScoreInput {
+  majorId: string;
+  year: number;
+  method: AdmissionMethod;
+  subjectCombination: string;
+  cutoffScore: number;
+  scaleMax: number;
+  note: string | null;
 }
 
 export interface AdmissionsRepository {
@@ -40,6 +51,8 @@ export interface AdmissionsRepository {
     method?: AdmissionMethod;
     combination?: string;
   }): Promise<AdmissionScoreRecord[]>;
+  findLatestScoreYear?(method?: AdmissionMethod, combination?: string): Promise<number | null>;
+  upsertScore?(input: UpsertAdmissionScoreInput): Promise<AdmissionScoreRecord>;
 }
 
 export class PrismaAdmissionsRepository implements AdmissionsRepository {
@@ -97,11 +110,60 @@ export class PrismaAdmissionsRepository implements AdmissionsRepository {
           select: {
             code: true,
             name: true,
+            annualQuota: true,
             faculty: { select: { code: true, name: true } },
           },
         },
       },
       orderBy: [{ year: 'desc' }, { major: { code: 'asc' } }, { method: 'asc' }],
+    });
+  }
+
+  async findLatestScoreYear(method?: AdmissionMethod, combination?: string): Promise<number | null> {
+    const result = await this.prisma.admissionScore.findFirst({
+      where: {
+        ...(method ? { method } : {}),
+        ...(combination ? { subjectCombination: combination } : {}),
+      },
+      select: { year: true },
+      orderBy: { year: 'desc' },
+    });
+    return result?.year ?? null;
+  }
+
+  async upsertScore(input: UpsertAdmissionScoreInput): Promise<AdmissionScoreRecord> {
+    return this.prisma.admissionScore.upsert({
+      where: {
+        majorId_year_method_subjectCombination: {
+          majorId: input.majorId,
+          year: input.year,
+          method: input.method,
+          subjectCombination: input.subjectCombination,
+        },
+      },
+      update: {
+        cutoffScore: input.cutoffScore,
+        scaleMax: input.scaleMax,
+        note: input.note,
+      },
+      create: input,
+      select: {
+        id: true,
+        year: true,
+        method: true,
+        subjectCombination: true,
+        cutoffScore: true,
+        scaleMax: true,
+        note: true,
+        major: {
+          select: {
+            code: true,
+            name: true,
+            annualQuota: true,
+            faculty: { select: { code: true, name: true } },
+          },
+        },
+      },
     });
   }
 }
